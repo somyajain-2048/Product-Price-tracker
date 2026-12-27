@@ -1,4 +1,5 @@
 import puppeteer from "puppeteer";
+import { pickBestMatch } from "./matchHelper.js";
 
 const PUPPETEER_ARGS = [
   "--no-sandbox",
@@ -21,9 +22,9 @@ const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
 export const searchMyntra = async (query) => {
-  const browser = await puppeteer.launch(getLaunchOptions());
-
+  let browser;
   try {
+    browser = await puppeteer.launch(getLaunchOptions());
     const page = await browser.newPage();
     await page.evaluateOnNewDocument(() => {
       Object.defineProperty(navigator, "webdriver", { get: () => false });
@@ -39,41 +40,46 @@ export const searchMyntra = async (query) => {
       await page.waitForSelector("li.product-base", { timeout: 10000 });
     } catch (_) {}
 
-    const result = await page.evaluate(() => {
-      const card = document.querySelector("li.product-base");
-      if (!card) return null;
+    const candidates = await page.evaluate(() => {
+      const cards = Array.from(document.querySelectorAll("li.product-base")).slice(0, 10);
+      const items = [];
 
-      const brand = card.querySelector(".product-brand")?.innerText?.trim() || "";
-      const product = card.querySelector(".product-product")?.innerText?.trim() || "";
-      const fallbackTitle = card.querySelector(".product-title")?.innerText?.trim() || "";
-      const title = (brand ? `${brand} ${product}`.trim() : product) || fallbackTitle || "Myntra Product";
+      for (const card of cards) {
+        const brand = card.querySelector(".product-brand")?.innerText?.trim() || "";
+        const product = card.querySelector(".product-product")?.innerText?.trim() || "";
+        const fallbackTitle = card.querySelector(".product-title")?.innerText?.trim() || "";
+        const title = (brand ? `${brand} ${product}`.trim() : product) || fallbackTitle || "Myntra Product";
 
-      const priceRaw =
-        card.querySelector(".product-discountedPrice")?.innerText?.trim() ||
-        card.querySelector(".product-price span")?.innerText?.trim() ||
-        card.querySelector(".product-price")?.innerText?.trim();
+        const priceRaw =
+          card.querySelector(".product-discountedPrice")?.innerText?.trim() ||
+          card.querySelector(".product-price span")?.innerText?.trim() ||
+          card.querySelector(".product-price")?.innerText?.trim();
 
-      if (!priceRaw) return null;
+        if (!priceRaw) continue;
 
-      const priceMatch = priceRaw.match(/[\d,]+/);
-      const cleanedPrice = priceMatch ? Number(priceMatch[0].replace(/,/g, "")) : 0;
-      if (!cleanedPrice || isNaN(cleanedPrice)) return null;
+        const priceMatch = priceRaw.match(/[\d,]+/);
+        const cleanedPrice = priceMatch ? Number(priceMatch[0].replace(/,/g, "")) : 0;
+        if (!cleanedPrice || isNaN(cleanedPrice)) continue;
 
-      const urlEl = card.querySelector("a");
-      const relativeUrl = urlEl?.getAttribute("href") || urlEl?.href || null;
+        const urlEl = card.querySelector("a");
+        const relativeUrl = urlEl?.getAttribute("href") || urlEl?.href || null;
 
-      const image =
-        card.querySelector("img.img-responsive")?.src ||
-        card.querySelector("img")?.src ||
-        null;
+        const image =
+          card.querySelector("img.img-responsive")?.src ||
+          card.querySelector("img")?.src ||
+          null;
 
-      return {
-        title,
-        currentPrice: cleanedPrice,
-        image,
-        url: relativeUrl,
-      };
+        items.push({
+          title,
+          currentPrice: cleanedPrice,
+          image,
+          url: relativeUrl,
+        });
+      }
+      return items;
     });
+
+    const result = pickBestMatch(candidates, query);
 
     if (!result) {
       console.warn(`Myntra search found no matching items for: "${query}"`);
@@ -97,7 +103,9 @@ export const searchMyntra = async (query) => {
     console.error("SEARCH MYNTRA ERROR:", error.message);
     return null;
   } finally {
-    await browser.close();
+    try {
+      await browser?.close();
+    } catch (_) {}
   }
 };
 

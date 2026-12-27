@@ -1,6 +1,6 @@
 import express from "express";
 
-import { addProduct, deleteProduct, getProducts, getProductById, refreshProductPrice, toggleFavorite, compareProduct, searchProducts } from "./product.controller.js";
+import { addProduct, deleteProduct, getProducts, getProductById, refreshProductPrice, toggleFavorite, setTargetPrice, toggleStockAlert, compareProduct, searchProducts } from "./product.controller.js";
 
 import authMiddleware from "../../middleware/auth.middleware.js";
 
@@ -14,5 +14,7 @@ router.get("/:id", authMiddleware, getProductById);
 router.post("/:id/refresh", authMiddleware, refreshProductPrice);
 router.delete("/:id", authMiddleware, deleteProduct);
 router.patch("/:id/favorite", authMiddleware, toggleFavorite);
+router.patch("/:id/alert", authMiddleware, setTargetPrice);
+router.patch("/:id/stock-alert", authMiddleware, toggleStockAlert);
 
 export default router;

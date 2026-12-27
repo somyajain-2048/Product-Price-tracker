@@ -1,6 +1,7 @@
-import { addProductService, deleteProductService, getProductsService, getProductByIdService, refreshProductPriceService, toggleFavoriteService, searchProductsService } from "./product.service.js";
+import { addProductService, deleteProductService, getProductsService, getProductByIdService, refreshProductPriceService, toggleFavoriteService, setTargetPriceService, toggleStockAlertService, searchProductsService } from "./product.service.js";
 import { searchProduct, searchAllSites } from "../../services/scrapers/index.js";
 import { productSchemaValidation } from "./product.validation.js";
+import { sendErrorResponse } from "../../utils/errorHandler.js";
 
 // export const addProduct = async(req,res)=>{
 //     try {
@@ -29,9 +30,7 @@ export const addProduct = async (req, res) => {
 
     res.status(201).json(product);
   } catch (error) {
-    res.status(400).json({
-      error: error.message,
-    });
+    sendErrorResponse(res, error, 400);
   }
 };
 export const getProducts = async(req,res)=>{
@@ -40,9 +39,7 @@ export const getProducts = async(req,res)=>{
 
         res.status(200).json(products);
     } catch (error) {
-        res.status(400).json({
-            error:error.message,
-        });
+        sendErrorResponse(res, error, 400);
     }
 };
 
@@ -59,9 +56,7 @@ export const deleteProduct = async(req,res)=>{
        });
   
     } catch (error) {
-         res.status(400).json({
-           error: error.message,
-         });
+         sendErrorResponse(res, error, 400);
     }
 }
 
@@ -70,7 +65,7 @@ export const getProductById = async (req, res) => {
     const product = await getProductByIdService(req.params.id, req.user._id);
     res.status(200).json(product);
   } catch (error) {
-    res.status(404).json({ error: error.message });
+    sendErrorResponse(res, error, 404);
   }
 };
 
@@ -79,7 +74,7 @@ export const refreshProductPrice = async (req, res) => {
     const product = await refreshProductPriceService(req.params.id, req.user._id);
     res.status(200).json(product);
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    sendErrorResponse(res, error, 400);
   }
 };
 
@@ -91,9 +86,31 @@ export const toggleFavorite = async (req, res) => {
       product
     });
   } catch (error) {
-    res.status(400).json({
-      error: error.message
+    sendErrorResponse(res, error, 400);
+  }
+};
+
+export const setTargetPrice = async (req, res) => {
+  try {
+    const product = await setTargetPriceService(req.params.id, req.user._id, req.body.targetPrice);
+    res.status(200).json({
+      message: "Price alert updated",
+      product,
     });
+  } catch (error) {
+    sendErrorResponse(res, error, 400);
+  }
+};
+
+export const toggleStockAlert = async (req, res) => {
+  try {
+    const product = await toggleStockAlertService(req.params.id, req.user._id);
+    res.status(200).json({
+      message: "Stock alert status updated",
+      product,
+    });
+  } catch (error) {
+    sendErrorResponse(res, error, 400);
   }
 };
 
@@ -121,7 +138,7 @@ export const compareProduct = async (req, res) => {
 
     res.status(200).json(competitorProduct);
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    sendErrorResponse(res, error, 400);
   }
 };
 
@@ -129,8 +146,8 @@ export const searchProducts = async (req, res) => {
   try {
     const { search, site, sortBy, page = 1, limit = 9 } = req.query;
     
-    const parsedPage = parseInt(page, 10);
-    const parsedLimit = parseInt(limit, 10);
+    const parsedPage = Math.max(1, parseInt(page, 10) || 1);
+    const parsedLimit = Math.min(50, Math.max(1, parseInt(limit, 10) || 9));
     
     const result = await searchProductsService(
       req.user._id,
@@ -143,6 +160,6 @@ export const searchProducts = async (req, res) => {
     
     res.status(200).json(result);
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    sendErrorResponse(res, error, 400);
   }
 };

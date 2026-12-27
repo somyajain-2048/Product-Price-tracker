@@ -18,7 +18,7 @@ export default function SearchSection({ onFavorite, onDelete, onNavigate }) {
     setLoading(true);
     try {
       const res = await api.get("/products/search", {
-        params: { search: searchTerm, site: filterSite, sortBy, page, limit: 6 },
+        params: { search: searchTerm, site: filterSite, sortBy, page, limit: 9 },
       });
       setResults(res.data.products);
       setTotalPages(res.data.pagination.totalPages);
@@ -66,8 +66,13 @@ export default function SearchSection({ onFavorite, onDelete, onNavigate }) {
             className="w-full pl-12 pr-4 py-3 text-sm text-gray-700 bg-gray-50 border border-gray-100 rounded-xl outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 placeholder:text-gray-300 transition-all"
           />
           {searchTerm && (
-            <button onClick={() => setSearchTerm("")} className="absolute inset-y-0 right-3 flex items-center text-gray-300 hover:text-gray-500">
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <button
+              type="button"
+              onClick={() => setSearchTerm("")}
+              aria-label="Clear search"
+              className="absolute inset-y-0 right-2 flex items-center px-2 text-gray-400 hover:text-gray-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-lg"
+            >
+              <svg className="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
               </svg>
             </button>
@@ -75,13 +80,15 @@ export default function SearchSection({ onFavorite, onDelete, onNavigate }) {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <div className="flex items-center gap-1 bg-gray-50 border border-gray-100 rounded-xl p-1">
+          <div role="group" aria-label="Filter by platform" className="flex items-center gap-1 bg-gray-50 border border-gray-100 rounded-xl p-1">
             {["all", "amazon", "flipkart"].map((site) => (
               <button
+                type="button"
                 key={site}
                 onClick={() => setFilterSite(site)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize transition-all ${
-                  filterSite === site ? "bg-white shadow-sm text-indigo-700 border border-indigo-100" : "text-gray-400 hover:text-gray-700"
+                aria-pressed={filterSite === site}
+                className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-medium capitalize focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 transition-all ${
+                  filterSite === site ? "bg-white shadow-sm text-indigo-700 border border-indigo-100" : "text-gray-500 hover:text-gray-800"
                 }`}
               >
                 {site === "all" ? "All platforms" : site}
@@ -89,9 +96,10 @@ export default function SearchSection({ onFavorite, onDelete, onNavigate }) {
             ))}
           </div>
           <select
+            aria-label="Sort products"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value)}
-            className="px-3 py-2 text-xs text-gray-600 bg-gray-50 border border-gray-100 rounded-xl outline-none focus:border-indigo-300 cursor-pointer"
+            className="px-3 py-2 min-h-[36px] text-xs text-gray-600 bg-gray-50 border border-gray-100 rounded-xl outline-none focus:border-indigo-300 focus-visible:ring-2 focus-visible:ring-indigo-500 cursor-pointer"
           >
             <option value="recent">Most Recent</option>
             <option value="price-asc">Price: Low → High</option>
@@ -107,7 +115,7 @@ export default function SearchSection({ onFavorite, onDelete, onNavigate }) {
           </p>
         )}
         {loading ? (
-          <CardSkeleton count={6} />
+          <CardSkeleton count={9} />
         ) : results.length === 0 ? (
           <EmptyState
             icon={

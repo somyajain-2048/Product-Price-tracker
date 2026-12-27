@@ -1,5 +1,6 @@
 import { signUpUser,loginUser } from "./auth.service.js";
 import { signupSchema,loginSchema } from "./auth.validation.js";
+import { sendErrorResponse } from "../../utils/errorHandler.js";
 
 export const signup = async(req,res)=>{
     try {
@@ -11,7 +12,7 @@ export const signup = async(req,res)=>{
             user,
         });
     } catch (error) {
-        res.status(400).json({error:error.message});
+        sendErrorResponse(res, error, 400);
     }
 };
 
@@ -23,6 +24,6 @@ export const login = async(req,res)=>{
         res.status(200).json(result);
 
     } catch (error) {
-        res.status(400).json({error:error.message});
+        sendErrorResponse(res, error, 400);
     }
 }

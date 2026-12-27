@@ -56,16 +56,18 @@ export default function ProductDetails() {
     };
     fetchFresh();
 
-    // Auto-refresh product details every 30 seconds
+    // Poll every 30s only as a fallback when Socket.IO is disconnected
     const intervalId = setInterval(() => {
-      fetchFresh();
+      if (!socket?.connected) {
+        fetchFresh();
+      }
     }, 30000);
 
     return () => {
       isMounted = false;
       clearInterval(intervalId);
     };
-  }, [id, navigate]);
+  }, [id, navigate, socket]);
 
   // Listen for real-time price drops & updates from the backend cron job
   useEffect(() => {
@@ -91,6 +93,7 @@ export default function ProductDetails() {
             ...prev,
             currentPrice: data.currentPrice,
             lowestPrice: data.lowestPrice !== undefined ? data.lowestPrice : prev.lowestPrice,
+            inStock: data.inStock !== undefined ? data.inStock : prev.inStock,
             priceHistory: data.priceHistory || prev.priceHistory,
             lastScrapedAt: data.lastScrapedAt || new Date(),
           };
@@ -99,12 +102,29 @@ export default function ProductDetails() {
       }
     };
 
+    const handleTargetReached = (data) => {
+      if (data.productId === id) {
+        showToast(`Target price reached! Now ₹${data.newPrice}`, "success");
+      }
+    };
+
+    const handleStockChanged = (data) => {
+      if (data.productId === id) {
+        setProduct((prev) => (prev ? { ...prev, inStock: data.inStock } : prev));
+        showToast(data.inStock ? "Back in stock!" : "Product is now out of stock", data.inStock ? "success" : "error");
+      }
+    };
+
     socket.on("price_drop", handlePriceDrop);
     socket.on("price_updated", handlePriceUpdate);
+    socket.on("target_price_reached", handleTargetReached);
+    socket.on("stock_changed", handleStockChanged);
 
     return () => {
       socket.off("price_drop", handlePriceDrop);
       socket.off("price_updated", handlePriceUpdate);
+      socket.off("target_price_reached", handleTargetReached);
+      socket.off("stock_changed", handleStockChanged);
     };
   }, [socket, id, showToast]);
 
@@ -143,6 +163,31 @@ export default function ProductDetails() {
     }
   };
 
+  const handleSetPriceAlert = async (targetPrice) => {
+    try {
+      const res = await api.patch(`/products/${product._id}/alert`, { targetPrice });
+      setProduct(res.data.product);
+      showToast(
+        targetPrice
+          ? `Price alert set for ₹${Number(targetPrice).toLocaleString("en-IN")}!`
+          : "Price alert cleared."
+      );
+    } catch (err) {
+      showToast(err.response?.data?.error || "Failed to set price alert", "error");
+    }
+  };
+
+  const handleToggleStockAlert = async () => {
+    try {
+      const res = await api.patch(`/products/${product._id}/stock-alert`);
+      setProduct(res.data.product);
+      const enabled = res.data.product.stockAlertEnabled !== false;
+      showToast(enabled ? "Stock availability alerts enabled" : "Stock availability alerts paused");
+    } catch (err) {
+      showToast(err.response?.data?.error || "Failed to update stock alert", "error");
+    }
+  };
+
   if (!product && fetchingFresh) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
@@ -164,7 +209,19 @@ export default function ProductDetails() {
     <div className="min-h-screen bg-gray-50">
       <TopNav onBack={() => navigate("/dashboard")} />
 
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-5">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+        <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs text-gray-500">
+          <button
+            type="button"
+            onClick={() => navigate("/dashboard")}
+            className="text-indigo-600 hover:text-indigo-700 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
+          >
+            Dashboard
+          </button>
+          <span aria-hidden="true">/</span>
+          <span className="truncate max-w-xs sm:max-w-md text-gray-600">{product.title}</span>
+        </nav>
+
         <ProductHero
           product={product}
           isFavorite={isFavorite}
@@ -178,6 +235,8 @@ export default function ProductDetails() {
           onFavorite={toggleFavorite}
           onDelete={handleDelete}
           onDeleteConfirm={setDeleteConfirm}
+          onSetPriceAlert={handleSetPriceAlert}
+          onToggleStockAlert={handleToggleStockAlert}
         />
 
         <PriceHistorySection
@@ -186,7 +245,7 @@ export default function ProductDetails() {
           lowestPrice={product.lowestPrice}
         />
 
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 sm:p-8">
+        <div id="competitor-prices" className="bg-white rounded-2xl border border-gray-200/80 shadow-sm p-6 sm:p-8 scroll-mt-20">
           <div className="mb-6">
             <p className="text-[10px] font-medium text-gray-400 uppercase tracking-widest mb-1">Compare across stores</p>
             <h2 className="font-display text-xl font-light text-gray-900">Competitor Prices</h2>

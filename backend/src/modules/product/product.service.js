@@ -1,5 +1,5 @@
 // import Product from "./product.model.js";
-// import { scrapeProduct } from "../../services/scrapers/index.js";
+// import { scrapeProduct, normalizeProductUrl } from "../../services/scrapers/index.js";
 
 // export const addProductService = async (userId, data) => {
 //   const product = await Product.create({
@@ -35,10 +35,18 @@
 // };
 
 import Product from "./product.model.js";
-import User from "../auth/auth.model.js";
-import { scrapeProduct } from "../../services/scrapers/index.js";
-import { sendPriceDropEmail } from "../../services/notifications/email.service.js";
+import { scrapeProduct, normalizeProductUrl } from "../../services/scrapers/index.js";
+import { processProductAlerts } from "../../services/notifications/alert.service.js";
 import { getIO } from "../../socket.js";
+import {
+  getCache,
+  setCache,
+  acquireLock,
+  releaseLock,
+  invalidateUserProductCache,
+} from "../../services/cache/redis.service.js";
+
+const API_CACHE_TTL_SECONDS = 120;
 
 const AUTO_REFRESH_STALE_MS = 15 * 60 * 1000; // 15 minutes TTL
 const activeRefreshes = new Set();
@@ -48,8 +56,26 @@ const activeRefreshes = new Set();
 // ==========================
 
 export const addProductService = async (userId, url) => {
-  // Scrape product data
-  const scrapedData = await scrapeProduct(url);
+  const normalizedUrl = normalizeProductUrl(url);
+  const freshCutoff = new Date(Date.now() - AUTO_REFRESH_STALE_MS);
+
+  // Deduplicate across users: reuse recent scrape data if another user already tracks this URL
+  const existingFresh = await Product.findOne({
+    normalizedUrl,
+    lastScrapedAt: { $gte: freshCutoff },
+  }).lean();
+
+  const scrapedData = existingFresh
+    ? {
+        title: existingFresh.title,
+        currentPrice: existingFresh.currentPrice,
+        image: existingFresh.image,
+        site: existingFresh.site,
+        url,
+        sizes: existingFresh.sizes || [],
+        patterns: existingFresh.patterns || [],
+      }
+    : await scrapeProduct(url);
 
   // Save to DB
   const product = await Product.create({
@@ -63,9 +89,17 @@ export const addProductService = async (userId, url) => {
 
     site: scrapedData.site,
 
-    url: scrapedData.url,
+    url: scrapedData.url || url,
+
+    normalizedUrl,
 
     lowestPrice: scrapedData.currentPrice,
+
+    inStock: scrapedData.inStock !== false,
+
+    sizes: scrapedData.sizes || [],
+
+    patterns: scrapedData.patterns || [],
 
     lastScrapedAt: new Date(),
 
@@ -76,6 +110,8 @@ export const addProductService = async (userId, url) => {
     ],
   });
 
+  await invalidateUserProductCache(userId, product._id);
+
   return product;
 };
 
@@ -84,7 +120,13 @@ export const addProductService = async (userId, url) => {
 // ==========================
 
 export const getProductsService = async (userId) => {
-  return await Product.find({ userId });
+  const cacheKey = `products:user:${userId.toString()}`;
+  const cached = await getCache(cacheKey);
+  if (cached) return cached;
+
+  const products = await Product.find({ userId });
+  await setCache(cacheKey, products, API_CACHE_TTL_SECONDS);
+  return products;
 };
 
 // ==========================
@@ -101,6 +143,7 @@ export const deleteProductService = async (productId, userId) => {
     throw new Error("Product not found");
   }
 
+  await invalidateUserProductCache(userId, productId);
   return product;
 };
 
@@ -109,8 +152,15 @@ export const deleteProductService = async (productId, userId) => {
 // ==========================
 
 export const getProductByIdService = async (productId, userId) => {
-  const product = await Product.findOne({ _id: productId, userId });
-  if (!product) throw new Error("Product not found");
+  const cacheKey = `product:${productId.toString()}:${userId.toString()}`;
+  let product = await getCache(cacheKey);
+
+  if (!product) {
+    const doc = await Product.findOne({ _id: productId, userId });
+    if (!doc) throw new Error("Product not found");
+    product = doc;
+    await setCache(cacheKey, product, API_CACHE_TTL_SECONDS);
+  }
 
   // On-Demand Stale-While-Revalidate:
   // If the product was last scraped more than AUTO_REFRESH_STALE_MS ago,
@@ -120,18 +170,23 @@ export const getProductByIdService = async (productId, userId) => {
   const key = productId.toString();
 
   if (isStale && !activeRefreshes.has(key)) {
-    activeRefreshes.add(key);
-    (async () => {
-      try {
-        console.log(`[AutoRefresh] Product "${product.title?.slice(0, 30)}" is stale. Auto-refreshing in background...`);
-        await refreshProductPriceService(productId, userId);
-        console.log(`[AutoRefresh] Background refresh finished for "${product.title?.slice(0, 30)}".`);
-      } catch (err) {
-        console.warn(`[AutoRefresh] Background auto-refresh failed for ${productId}:`, err.message);
-      } finally {
-        activeRefreshes.delete(key);
-      }
-    })();
+    const lockKey = `lock:refresh:${key}`;
+    const locked = await acquireLock(lockKey, 120);
+    if (locked) {
+      activeRefreshes.add(key);
+      (async () => {
+        try {
+          console.log(`[AutoRefresh] Product "${product.title?.slice(0, 30)}" is stale. Auto-refreshing in background...`);
+          await refreshProductPriceService(productId, userId);
+          console.log(`[AutoRefresh] Background refresh finished for "${product.title?.slice(0, 30)}".`);
+        } catch (err) {
+          console.warn(`[AutoRefresh] Background auto-refresh failed for ${productId}:`, err.message);
+        } finally {
+          activeRefreshes.delete(key);
+          await releaseLock(lockKey);
+        }
+      })();
+    }
   }
 
   return product;
@@ -146,17 +201,21 @@ export const refreshProductPriceService = async (productId, userId) => {
   if (!product) throw new Error("Product not found");
 
   const oldPrice = product.currentPrice;
-  const scrapedData = await scrapeProduct(product.url);
-  if (!scrapedData || !scrapedData.currentPrice || isNaN(scrapedData.currentPrice)) {
+  const wasInStock = product.inStock !== false;
+  const scrapedData = await scrapeProduct(product.url, { bypassCache: true });
+  const nowInStock = scrapedData?.inStock !== false;
+
+  if (!scrapedData || ((!scrapedData.currentPrice || isNaN(scrapedData.currentPrice)) && nowInStock)) {
     throw new Error("Could not extract a valid price during refresh");
   }
 
-  const newPrice = scrapedData.currentPrice;
+  const newPrice = scrapedData.currentPrice > 0 ? scrapedData.currentPrice : oldPrice;
 
   product.currentPrice = newPrice;
+  product.inStock = nowInStock;
   product.lastScrapedAt = new Date();
 
-  if (!product.lowestPrice || newPrice < product.lowestPrice) {
+  if (newPrice > 0 && (!product.lowestPrice || newPrice < product.lowestPrice)) {
     product.lowestPrice = newPrice;
   }
 
@@ -166,54 +225,31 @@ export const refreshProductPriceService = async (productId, userId) => {
   if (scrapedData.title && (!product.title || product.title === "Amazon Product" || product.title === "Flipkart Product")) {
     product.title = scrapedData.title;
   }
+  if (Array.isArray(scrapedData.sizes) && scrapedData.sizes.length > 0) {
+    product.sizes = scrapedData.sizes;
+  }
+  if (Array.isArray(scrapedData.patterns) && scrapedData.patterns.length > 0) {
+    product.patterns = scrapedData.patterns;
+  }
 
   // Only add a new history entry if the price actually changed
   const lastHistoryEntry = product.priceHistory[product.priceHistory.length - 1];
-  if (!lastHistoryEntry || lastHistoryEntry.price !== newPrice) {
+  if (newPrice > 0 && (!lastHistoryEntry || lastHistoryEntry.price !== newPrice)) {
     product.priceHistory.push({ price: newPrice, date: new Date() });
   }
 
-  await product.save();
-
-  // Check if price dropped -> send email & emit price_drop event
-  if (newPrice < oldPrice) {
-    try {
-      const user = await User.findById(userId);
-      if (user?.email) {
-        await sendPriceDropEmail({
-          to: user.email,
-          userName: user.name,
-          productTitle: product.title,
-          oldPrice,
-          newPrice,
-          productUrl: product.url,
-          productImage: product.image,
-        });
-      }
-    } catch (mailErr) {
-      console.warn("[AutoRefresh] Email notification failed:", mailErr.message);
-    }
-  }
-
-  // Broadcast real-time update via Socket.IO
   const io = getIO();
-  if (io && userId) {
-    const userRoom = `user_${userId.toString()}`;
-    if (newPrice < oldPrice) {
-      io.to(userRoom).emit("price_drop", {
-        productId: product._id,
-        productTitle: product.title,
-        oldPrice,
-        newPrice,
-        productUrl: product.url,
-        productImage: product.image,
-      });
-    }
+  await processProductAlerts({ product, oldPrice, newPrice, wasInStock, nowInStock, io });
 
-    io.to(userRoom).emit("price_updated", {
+  await product.save();
+  await invalidateUserProductCache(userId, productId);
+
+  if (io && userId) {
+    io.to(`user_${userId.toString()}`).emit("price_updated", {
       productId: product._id,
       currentPrice: newPrice,
       lowestPrice: product.lowestPrice,
+      inStock: product.inStock,
       priceHistory: product.priceHistory,
       lastScrapedAt: product.lastScrapedAt,
     });
@@ -235,7 +271,38 @@ export const toggleFavoriteService = async (productId, userId) => {
 
   product.isFavorite = !product.isFavorite;
   await product.save();
+  await invalidateUserProductCache(userId, productId);
 
+  return product;
+};
+
+export const setTargetPriceService = async (productId, userId, targetPrice) => {
+  const product = await Product.findOne({ _id: productId, userId });
+  if (!product) {
+    throw new Error("Product not found");
+  }
+
+  const parsed = targetPrice === null || targetPrice === "" ? null : Number(targetPrice);
+  if (parsed !== null && (isNaN(parsed) || parsed <= 0)) {
+    throw new Error("Target price must be a positive number");
+  }
+
+  product.targetPrice = parsed;
+  product.targetAlertSentAt = null;
+  await product.save();
+  await invalidateUserProductCache(userId, productId);
+  return product;
+};
+
+export const toggleStockAlertService = async (productId, userId) => {
+  const product = await Product.findOne({ _id: productId, userId });
+  if (!product) {
+    throw new Error("Product not found");
+  }
+
+  product.stockAlertEnabled = !(product.stockAlertEnabled !== false);
+  await product.save();
+  await invalidateUserProductCache(userId, productId);
   return product;
 };
 
@@ -244,6 +311,10 @@ export const toggleFavoriteService = async (productId, userId) => {
 // ==========================
 
 export const searchProductsService = async (userId, search, site, sortBy, page, limit) => {
+  const cacheKey = `products:search:${userId.toString()}:${search || ""}:${site || "all"}:${sortBy || "recent"}:${page}:${limit}`;
+  const cached = await getCache(cacheKey);
+  if (cached) return cached;
+
   const query = { userId };
   
   if (search) {
@@ -269,7 +340,7 @@ export const searchProductsService = async (userId, search, site, sortBy, page, 
   const totalProducts = await Product.countDocuments(query);
   const totalPages = Math.ceil(totalProducts / limit);
   
-  return {
+  const result = {
     products,
     pagination: {
       totalProducts,
@@ -278,4 +349,7 @@ export const searchProductsService = async (userId, search, site, sortBy, page, 
       limit
     }
   };
+
+  await setCache(cacheKey, result, API_CACHE_TTL_SECONDS);
+  return result;
 };

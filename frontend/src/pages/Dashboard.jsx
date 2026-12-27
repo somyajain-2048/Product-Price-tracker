@@ -48,16 +48,18 @@ export default function Dashboard() {
     const onFocus = () => fetchProducts();
     window.addEventListener("focus", onFocus);
 
-    // Auto-refresh prices periodically in the background every 30 seconds
+    // Poll every 30s only as a fallback when Socket.IO is disconnected
     const intervalId = setInterval(() => {
-      fetchProducts();
+      if (!socket?.connected) {
+        fetchProducts();
+      }
     }, 30000);
 
     return () => {
       window.removeEventListener("focus", onFocus);
       clearInterval(intervalId);
     };
-  }, [fetchProducts]);
+  }, [fetchProducts, socket]);
 
   useEffect(() => {
     if (socket) {
@@ -83,7 +85,7 @@ export default function Dashboard() {
   }, [socket, fetchProducts]);
 
 
-  const deleteProduct = async (id) => {
+  const deleteProduct = useCallback(async (id) => {
     try {
       await api.delete(`/products/${id}`);
       setProducts((prev) => prev.filter((p) => p._id !== id));
@@ -91,9 +93,9 @@ export default function Dashboard() {
     } catch {
       showToast("Could not delete product.", "error");
     }
-  };
+  }, []);
 
-  const toggleFavorite = async (e, id) => {
+  const toggleFavorite = useCallback(async (e, id) => {
     e.stopPropagation();
     try {
       await api.patch(`/products/${id}/favorite`);
@@ -101,10 +103,16 @@ export default function Dashboard() {
     } catch {
       showToast("Could not update wishlist.", "error");
     }
-  };
+  }, []);
 
-  const handleNavigate = (product) => navigate(`/product/${product._id}`, { state: { product } });
-  const handleLogout = () => { localStorage.removeItem("token"); navigate("/login"); };
+  const handleNavigate = useCallback(
+    (product) => navigate(`/product/${product._id}`, { state: { product } }),
+    [navigate]
+  );
+  const handleLogout = useCallback(() => {
+    localStorage.removeItem("token");
+    navigate("/login");
+  }, [navigate]);
 
   const counts = {
     wishlist: products.filter((p) => p.isFavorite).length,
@@ -114,7 +122,7 @@ export default function Dashboard() {
   const sidebarWidth = sidebarCollapsed ? "md:ml-16" : "md:ml-60";
 
   return (
-    <div className="min-h-screen bg-gray-50 flex">
+    <div className="min-h-screen bg-gray-50 flex overflow-x-hidden">
       <Sidebar
         active={activeSection}
         onNav={(section) => { setActiveSection(section); setMobileMenuOpen(false); }}
@@ -128,8 +136,14 @@ export default function Dashboard() {
 
       <main className={`flex-1 w-full max-w-full ${sidebarWidth} transition-all duration-300 min-h-screen`}>
         <div className="sticky top-0 z-20 bg-white/90 backdrop-blur-md border-b border-gray-100 h-16 flex items-center px-4 sm:px-6 gap-4">
-          <button onClick={() => setMobileMenuOpen(true)} className="md:hidden p-2 -ml-2 rounded-lg text-gray-500 hover:bg-gray-100 transition-colors">
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            aria-label="Open navigation menu"
+            aria-expanded={mobileMenuOpen}
+            className="md:hidden p-2.5 -ml-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 transition-colors"
+          >
+            <svg className="w-5 h-5" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
             </svg>
           </button>
@@ -149,7 +163,7 @@ export default function Dashboard() {
         </div>
 
 
-        <div className="p-6 max-w-6xl">
+        <div className="p-4 sm:p-6 max-w-6xl">
           {activeSection === "overview" && (
             <OverviewSection products={products} loading={loading} onFavorite={toggleFavorite} onDelete={deleteProduct} onNavigate={handleNavigate} onAddSuccess={fetchProducts} />
           )}

@@ -17,11 +17,13 @@ const getLaunchOptions = () => ({
   ...(process.env.PUPPETEER_EXECUTABLE_PATH ? { executablePath: process.env.PUPPETEER_EXECUTABLE_PATH } : {}),
 });
 
-export const scrapeGeneric = async (url) => {
-  const browser = await puppeteer.launch(getLaunchOptions());
+export const scrapeGeneric = async (url, { browser: externalBrowser = null } = {}) => {
+  let browser = externalBrowser;
+  let page;
 
   try {
-    const page = await browser.newPage();
+    if (!browser) browser = await puppeteer.launch(getLaunchOptions());
+    page = await browser.newPage();
     await page.setUserAgent(
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
     );
@@ -91,6 +93,13 @@ export const scrapeGeneric = async (url) => {
     console.error("GENERIC SCRAPER ERROR:", error.message);
     throw new Error(`Generic scraping failed: ${error.message}`);
   } finally {
-    await browser.close();
+    try {
+      await page?.close();
+    } catch (_) {}
+    if (!externalBrowser) {
+      try {
+        await browser?.close();
+      } catch (_) {}
+    }
   }
 };
