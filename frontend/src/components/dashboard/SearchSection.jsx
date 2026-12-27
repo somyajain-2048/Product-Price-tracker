@@ -79,7 +79,7 @@ export default function SearchSection({ onFavorite, onDelete, onNavigate }) {
           )}
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div role="group" aria-label="Filter by platform" className="flex items-center gap-1 bg-gray-50 border border-gray-100 rounded-xl p-1">
             {["all", "amazon", "flipkart"].map((site) => (
               <button

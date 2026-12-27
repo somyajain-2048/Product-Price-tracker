@@ -20,7 +20,7 @@ export default function AddProductForm({ fetchProducts }) {
     } catch (err) {
       setStatus({
         type: "error",
-        message: err?.response?.data?.message || "Couldn't add product. Check the URL and try again.",
+        message: err?.response?.data?.error || err?.response?.data?.message || "Couldn't add product. Check the URL and try again.",
       });
     } finally {
       setLoading(false);
@@ -28,10 +28,10 @@ export default function AddProductForm({ fetchProducts }) {
   };
 
   return (
-    <div className="bg-white border border-gray-100 rounded-2xl p-5 mb-6 shadow-sm">
-      <p className="text-xs font-medium text-gray-400 uppercase tracking-widest mb-3">Track a new product</p>
-      <form onSubmit={addProduct} className="flex gap-3">
-        <div className="flex-1 relative">
+    <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm">
+      <p className="text-xs font-medium text-gray-400 uppercase tracking-widest mb-3">Paste Product Link</p>
+      <form onSubmit={addProduct} className="flex flex-col sm:flex-row gap-3">
+        <div className="flex-1 min-w-0 relative">
           <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none">
             <svg className="w-4 h-4 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
@@ -48,7 +48,7 @@ export default function AddProductForm({ fetchProducts }) {
         <button
           type="submit"
           disabled={loading || !url.trim()}
-          className="flex-shrink-0 inline-flex items-center gap-2 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-medium text-sm px-6 py-3 rounded-xl shadow-md shadow-indigo-200 transition-all"
+          className="flex-shrink-0 inline-flex items-center justify-center gap-2 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-medium text-sm px-6 py-3 min-h-[44px] rounded-xl shadow-md shadow-indigo-200 transition-all"
         >
           {loading ? (
             <>

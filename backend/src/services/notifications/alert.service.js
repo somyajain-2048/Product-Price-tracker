@@ -25,12 +25,12 @@ export const processProductAlerts = async ({
     product.targetPrice > 0 &&
     newPrice > 0 &&
     newPrice <= product.targetPrice &&
+    
     !product.targetAlertSentAt;
 
   const priceDropped = newPrice > 0 && oldPrice > 0 && newPrice < oldPrice;
   const stockChanged = typeof wasInStock === "boolean" && typeof nowInStock === "boolean" && wasInStock !== nowInStock;
 
-  // Reset target alert flag if price climbed back above target
   if (product.targetPrice && newPrice > product.targetPrice && product.targetAlertSentAt) {
     product.targetAlertSentAt = null;
   }

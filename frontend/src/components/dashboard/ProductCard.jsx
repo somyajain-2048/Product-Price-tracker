@@ -149,8 +149,8 @@ function ProductCard({ product, onNavigate, onFavorite, onDelete, compact }) {
           </span>
           {trend && <span className={`text-[10px] font-medium px-2 py-1 rounded-lg ${trend.color}`}>{trend.label}</span>}
         </div>
-        <h2 className="text-sm font-medium text-gray-800 line-clamp-2 leading-snug flex-1 mb-3">{product.title}</h2>
-        <div className="pt-3 border-t border-gray-50 flex items-end justify-between">
+        <h2 className="text-sm font-medium text-gray-800 line-clamp-2 leading-snug min-h-[2.5rem] flex-1 mb-3">{product.title}</h2>
+        <div className="pt-3 border-t border-gray-50 flex items-end justify-between gap-2">
           <div>
             <p className="text-[10px] text-gray-400 uppercase tracking-widest mb-0.5">Current</p>
             <p className="text-xl font-light text-gray-900">₹{product.currentPrice?.toLocaleString()}</p>

@@ -7,6 +7,7 @@ import OverviewSection from "../components/dashboard/OverviewSection";
 import WishlistSection from "../components/dashboard/WishlistSection";
 import SearchSection from "../components/dashboard/SearchSection";
 import ExtensionSection from "../components/dashboard/ExtensionSection";
+import ExtensionInstallModal from "../components/dashboard/ExtensionInstallModal";
 import ProfileDropdown from "../components/ProfileDropdown";
 import { useSocket } from "../context/SocketContext";
 
@@ -20,6 +21,10 @@ export default function Dashboard() {
   const [activeSection, setActiveSection] = useState("overview");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [showExtensionPopup, setShowExtensionPopup] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return !localStorage.getItem("ext_popup_dismissed") && !sessionStorage.getItem("ext_popup_later");
+  });
   const socket = useSocket();
 
   const showToast = (message, type = "success") => {
@@ -134,7 +139,7 @@ export default function Dashboard() {
         setMobileMenuOpen={setMobileMenuOpen}
       />
 
-      <main className={`flex-1 w-full max-w-full ${sidebarWidth} transition-all duration-300 min-h-screen`}>
+      <main className={`flex-1 min-w-0 w-full ${sidebarWidth} transition-all duration-300 min-h-screen`}>
         <div className="sticky top-0 z-20 bg-white/90 backdrop-blur-md border-b border-gray-100 h-16 flex items-center px-4 sm:px-6 gap-4">
           <button
             type="button"
@@ -156,14 +161,26 @@ export default function Dashboard() {
               {activeSection === "extension" && "How to use our browser extension"}
             </p>
           </div>
-          <div className="flex items-center gap-3">
-            <Link to="/" className="text-xs text-gray-400 hover:text-indigo-600 transition-colors">← Back to site</Link>
+          <div className="flex items-center gap-2 sm:gap-3">
+            <button
+              type="button"
+              onClick={() => setShowExtensionPopup(true)}
+              aria-label="Install browser extension"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-100 hover:bg-indigo-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 transition-colors"
+            >
+              <svg className="w-3.5 h-3.5" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+              </svg>
+              <span className="hidden sm:inline">Install Extension</span>
+              <span className="sm:hidden">Extension</span>
+            </button>
+            <Link to="/" className="text-xs text-gray-400 hover:text-indigo-600 transition-colors hidden sm:inline">← Back to site</Link>
             <ProfileDropdown />
           </div>
         </div>
 
 
-        <div className="p-4 sm:p-6 max-w-6xl">
+        <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto w-full">
           {activeSection === "overview" && (
             <OverviewSection products={products} loading={loading} onFavorite={toggleFavorite} onDelete={deleteProduct} onNavigate={handleNavigate} onAddSuccess={fetchProducts} />
           )}
@@ -178,6 +195,23 @@ export default function Dashboard() {
           )}
         </div>
       </main>
+
+      <ExtensionInstallModal
+        open={showExtensionPopup}
+        onClose={() => {
+          sessionStorage.setItem("ext_popup_later", "1");
+          setShowExtensionPopup(false);
+        }}
+        onDismissForever={() => {
+          localStorage.setItem("ext_popup_dismissed", "1");
+          setShowExtensionPopup(false);
+        }}
+        onOpenGuide={() => {
+          sessionStorage.setItem("ext_popup_later", "1");
+          setShowExtensionPopup(false);
+          setActiveSection("extension");
+        }}
+      />
 
       {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
     </div>
