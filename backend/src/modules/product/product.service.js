@@ -55,27 +55,53 @@ const activeRefreshes = new Set();
 // ADD PRODUCT
 // ==========================
 
-export const addProductService = async (userId, url) => {
+export const addProductService = async (userId, input) => {
+  const url = typeof input === "string" ? input : input.url;
+  const clientData = typeof input === "object" && input !== null ? input : null;
   const normalizedUrl = normalizeProductUrl(url);
   const freshCutoff = new Date(Date.now() - AUTO_REFRESH_STALE_MS);
 
-  // Deduplicate across users: reuse recent scrape data if another user already tracks this URL
-  const existingFresh = await Product.findOne({
-    normalizedUrl,
-    lastScrapedAt: { $gte: freshCutoff },
-  }).lean();
+  let scrapedData;
 
-  const scrapedData = existingFresh
-    ? {
-        title: existingFresh.title,
-        currentPrice: existingFresh.currentPrice,
-        image: existingFresh.image,
-        site: existingFresh.site,
-        url,
-        sizes: existingFresh.sizes || [],
-        patterns: existingFresh.patterns || [],
-      }
-    : await scrapeProduct(url);
+  if (clientData?.title && clientData?.currentPrice > 0) {
+    const lowerUrl = url.toLowerCase();
+    const inferredSite = lowerUrl.includes("flipkart")
+      ? "flipkart"
+      : lowerUrl.includes("amazon")
+      ? "amazon"
+      : lowerUrl.includes("myntra")
+      ? "myntra"
+      : "store";
+    scrapedData = {
+      title: clientData.title,
+      currentPrice: Math.round(clientData.currentPrice),
+      image: clientData.image || "",
+      site: clientData.site || inferredSite,
+      url,
+      inStock: clientData.inStock !== false,
+      sizes: [],
+      patterns: [],
+    };
+  } else {
+    // Deduplicate across users: reuse recent scrape data if another user already tracks this URL
+    const existingFresh = await Product.findOne({
+      normalizedUrl,
+      lastScrapedAt: { $gte: freshCutoff },
+    }).lean();
+
+    scrapedData = existingFresh
+      ? {
+          title: existingFresh.title,
+          currentPrice: existingFresh.currentPrice,
+          image: existingFresh.image,
+          site: existingFresh.site,
+          url,
+          inStock: existingFresh.inStock !== false,
+          sizes: existingFresh.sizes || [],
+          patterns: existingFresh.patterns || [],
+        }
+      : await scrapeProduct(url);
+  }
 
   // Save to DB
   const product = await Product.create({

@@ -106,13 +106,27 @@ document.addEventListener("DOMContentLoaded", async () => {
     setLoading(true);
 
     try {
+      let payload = { url: currentUrl };
+      try {
+        const extracted = await chrome.tabs.sendMessage(tab.id, { action: "extractProduct" });
+        if (extracted?.title && extracted?.currentPrice) {
+          payload = {
+            url: currentUrl,
+            title: extracted.title,
+            currentPrice: extracted.currentPrice,
+            ...(extracted.image ? { image: extracted.image } : {}),
+            ...(extracted.site ? { site: extracted.site } : {}),
+          };
+        }
+      } catch (_) {}
+
       const response = await fetch(`${currentEnvConfig.backend}/api/products/add`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${currentToken}`,
         },
-        body: JSON.stringify({ url: currentUrl }),
+        body: JSON.stringify(payload),
       });
 
       const data = await response.json();

@@ -10,13 +10,21 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       }
 
       try {
+        const payload = { url: request.url };
+        if (request.title && request.currentPrice) {
+          payload.title = request.title;
+          payload.currentPrice = request.currentPrice;
+          if (request.image) payload.image = request.image;
+          if (request.site) payload.site = request.site;
+        }
+
         const res = await fetch(`${envConfig.backend}/api/products/add`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${token}`,
           },
-          body: JSON.stringify({ url: request.url }),
+          body: JSON.stringify(payload),
         });
 
         if (res.ok) {

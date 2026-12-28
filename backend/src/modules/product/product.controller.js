@@ -25,8 +25,8 @@ export const addProduct = async (req, res) => {
     // Validate body
     const parsed = productSchemaValidation.parse(req.body);
 
-    // Add product
-    const product = await addProductService(req.user._id, parsed.url);
+    // Add product (accepts optional client-extracted fields from extension)
+    const product = await addProductService(req.user._id, parsed);
 
     res.status(201).json(product);
   } catch (error) {
