@@ -12,11 +12,17 @@ const PUPPETEER_ARGS = [
   "--window-size=1366,768",
 ];
 
-export const getLaunchOptions = () => ({
-  headless: true,
-  args: PUPPETEER_ARGS,
-  ...(process.env.PUPPETEER_EXECUTABLE_PATH ? { executablePath: process.env.PUPPETEER_EXECUTABLE_PATH } : {}),
-});
+export const getLaunchOptions = () => {
+  const args = [...PUPPETEER_ARGS];
+  if (process.env.PROXY_URL) {
+    args.push(`--proxy-server=${process.env.PROXY_URL}`);
+  }
+  return {
+    headless: true,
+    args,
+    ...(process.env.PUPPETEER_EXECUTABLE_PATH ? { executablePath: process.env.PUPPETEER_EXECUTABLE_PATH } : {}),
+  };
+};
 
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -27,6 +33,12 @@ const STEALTH_SCRIPT = () => {
 };
 
 const configurePage = async (page) => {
+  if (process.env.PROXY_USERNAME && process.env.PROXY_PASSWORD) {
+    await page.authenticate({
+      username: process.env.PROXY_USERNAME,
+      password: process.env.PROXY_PASSWORD,
+    });
+  }
   await page.evaluateOnNewDocument(STEALTH_SCRIPT);
   await page.setUserAgent(USER_AGENT);
   await page.setViewport({ width: 1366, height: 768 });

@@ -12,11 +12,17 @@ const PUPPETEER_ARGS = [
   "--window-size=1366,768",
 ];
 
-const getLaunchOptions = () => ({
-  headless: true,
-  args: PUPPETEER_ARGS,
-  ...(process.env.PUPPETEER_EXECUTABLE_PATH ? { executablePath: process.env.PUPPETEER_EXECUTABLE_PATH } : {}),
-});
+const getLaunchOptions = () => {
+  const args = [...PUPPETEER_ARGS];
+  if (process.env.PROXY_URL) {
+    args.push(`--proxy-server=${process.env.PROXY_URL}`);
+  }
+  return {
+    headless: true,
+    args,
+    ...(process.env.PUPPETEER_EXECUTABLE_PATH ? { executablePath: process.env.PUPPETEER_EXECUTABLE_PATH } : {}),
+  };
+};
 
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -28,6 +34,13 @@ export const scrapeFlipkart = async (url, { browser: externalBrowser = null } = 
     if (!browser) browser = await puppeteer.launch(getLaunchOptions());
     page = await browser.newPage();
 
+    if (process.env.PROXY_USERNAME && process.env.PROXY_PASSWORD) {
+      await page.authenticate({
+        username: process.env.PROXY_USERNAME,
+        password: process.env.PROXY_PASSWORD,
+      });
+    }
+
     await page.evaluateOnNewDocument(() => {
       Object.defineProperty(navigator, "webdriver", { get: () => false });
       window.chrome = { runtime: {} };
@@ -35,8 +48,22 @@ export const scrapeFlipkart = async (url, { browser: externalBrowser = null } = 
 
     await page.setUserAgent(USER_AGENT);
     await page.setViewport({ width: 1366, height: 768 });
-    const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60000 });
-    const status = response?.status();
+    await page.setExtraHTTPHeaders({
+      "Accept-Language": "en-IN,en-US;q=0.9,en;q=0.8",
+    });
+
+    let response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60000 });
+    let status = response?.status();
+    if (status === 429) {
+      // Back off briefly and retry once after a homepage warmup
+      await new Promise((r) => setTimeout(r, 2500));
+      try {
+        await page.goto("https://www.flipkart.com", { waitUntil: "domcontentloaded", timeout: 20000 });
+        await new Promise((r) => setTimeout(r, 1500));
+      } catch (_) {}
+      response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60000 });
+      status = response?.status();
+    }
     if (status && (status === 429 || status === 503 || status === 403)) {
       throw new Error(`Flipkart blocked or rate-limited the request (HTTP ${status})`);
     }
